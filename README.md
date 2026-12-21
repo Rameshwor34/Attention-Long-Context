@@ -1,5 +1,7 @@
 # Attention & long context
 
+[**Open website**](https://rameshwor34.github.io/Attention-Long-Context/)
+
 An inspectable PyTorch study of exact tiled attention, causal sliding windows and rotary position embeddings. The goal is to make the memory/computation trade-off visible, then compare **measured** inference behavior with PyTorch scaled dot-product attention (SDPA). This is a research prototype, not a production FlashAttention implementation.
 
 ![Online softmax across tiles](docs/online-softmax.svg)
