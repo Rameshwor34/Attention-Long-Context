@@ -11,7 +11,10 @@ def main():
     a = p.parse_args()
     with open(a.csv, newline="", encoding="utf-8") as f: rows = [r for r in csv.DictReader(f) if r["status"] == "ok"]
     if not rows: raise ValueError("no successful rows")
-    keys = ("heads", "dim", "dtype", "device", "device_name", "window", "tile", "torch_version")
+    if "kv_heads" not in rows[0]:
+        for r in rows: r["kv_heads"] = r["heads"]
+    if any(not r.get("kv_heads") for r in rows): raise ValueError("missing kv_heads")
+    keys = ("heads", "kv_heads", "dim", "dtype", "device", "device_name", "window", "tile", "torch_version")
     if len({tuple(r[k] for k in keys) for r in rows}) != 1: raise ValueError("mixed conditions; plot separate runs")
     pairs = [(r["method"], r["length"]) for r in rows]
     if len(set(pairs)) != len(pairs): raise ValueError("duplicate method/length rows")
@@ -27,7 +30,9 @@ def main():
             plt.close(fig); continue
         ax.set_xscale("log", base=2); ax.set_xlabel("Sequence length"); ax.set_ylabel(ylabel)
         if field == "median_ms": ax.set_yscale("log")
-        ax.grid(alpha=.2); ax.legend(); ax.set_title("Measured attention benchmark")
+        ax.grid(alpha=.2); ax.legend()
+        window = rows[0]["window"]
+        ax.set_title(f"Causal attention with a {window}-token window" if window else "Measured attention benchmark")
         fig.savefig(Path(a.out) / (field + ".svg")); plt.close(fig)
 
 

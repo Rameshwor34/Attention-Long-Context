@@ -26,6 +26,21 @@ class AttentionTests(unittest.TestCase):
                 actual = tiled_attention(self.q, self.k, self.v, block_q=5, block_k=6, causal=causal, window=window)
                 torch.testing.assert_close(actual, self.reference(causal, window), atol=2e-5, rtol=2e-5)
 
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    @torch.inference_mode()
+    def test_cuda_fp16_window_boundaries(self):
+        shape = (1, 4, 769, 64)
+        q, k, v = [torch.randn(shape, device="cuda", dtype=torch.float16) for _ in range(3)]
+        pos = torch.arange(shape[2], device=q.device)
+        distance = pos[:, None] - pos[None, :]
+        for window in (1, 255, 256, 257, 1024):
+            with self.subTest(window=window):
+                mask = (distance >= 0) & (distance < window)
+                expected = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+                actual = tiled_attention(q, k, v, block_q=256, block_k=256,
+                                         causal=True, window=window)
+                torch.testing.assert_close(actual, expected, atol=0.01, rtol=0.01)
+
     def test_gradients(self):
         inputs = [x.clone().requires_grad_() for x in (self.q, self.k, self.v)]
         ref_inputs = [x.detach().clone().requires_grad_() for x in inputs]
