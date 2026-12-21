@@ -38,8 +38,20 @@ Long-context alternatives change different parts of the problem: Longformer uses
 - [Longformer](https://arxiv.org/abs/2004.05150), [BigBird](https://arxiv.org/abs/2007.14062), [Linformer](https://arxiv.org/abs/2006.04768) and [RoFormer / RoPE](https://arxiv.org/abs/2104.09864).
 - [PyTorch SDPA](https://pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html).
 
-## Status
+## Exploratory GPU smoke (2026-12-21)
 
-Source and tests are a work in progress. No measured speedup, benchmark result or GPU validation is asserted in this repository until runs are recorded and reviewed.
+One local run on NVIDIA GeForce RTX 5060 Laptop GPU, PyTorch 2.11.0+cu128, Windows 11. Batch 1, 4 heads, dimension 64, FP16, causal, no window, 256x256 tiles, seed 17; one warmup and three timed repeats per method and length. CUDA was synchronized. SDPA backend was selected by PyTorch, not recorded explicitly. This is an integration/performance sanity check, not a controlled multi-run comparison. Laptop clocks and background load were not controlled.
 
-The static index.html can be served from the repository root, including via GitHub Pages. CPU unit tests passed locally; GPU performance and long-context measurements remain to be run independently.
+Before the sweep a single CUDA FP16 causal case (1x2x127x64, Q=K=V) matched SDPA within atol=rtol=0.01. That does not establish correctness for every shape, mask or gradient. CPU forward/gradient unit tests cover additional cases.
+
+These absolute process allocator peaks include live input/output tensors and the benchmark allocation pattern; they are not device-wide VRAM or net incremental memory. In this run the unfused Python-loop implementation was substantially slower than automatically selected SDPA. Do not extrapolate to fused FlashAttention, training, other hardware or backend configurations.
+
+[Raw CSV](docs/gpu-smoke/measurements.csv) | [Latency SVG](docs/gpu-smoke/median_ms.svg) | [Peak allocation SVG](docs/gpu-smoke/peak_allocated_bytes.svg)
+
+![Exploratory synchronized median latency by sequence length](docs/gpu-smoke/median_ms.svg)
+
+![Exploratory CUDA process peak allocation by sequence length](docs/gpu-smoke/peak_allocated_bytes.svg)
+
+Reproduce with `python -m attention_lab.benchmark --lengths 512 1024 2048 4096 8192 16384 --device cuda --dtype float16 --heads 4 --dim 64 --tile 256 --warmup 1 --repeats 3 --out measurements.csv`, then `python -m attention_lab.plot measurements.csv --out figures`. Repeat on an isolated machine and record clocks, backend and variability before drawing conclusions.
+
+The static `index.html` is deployable from the repository root. This is still a research prototype, not a fused Triton implementation.

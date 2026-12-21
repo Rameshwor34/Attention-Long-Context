@@ -26,6 +26,7 @@ def main():
         if not drawn:
             plt.close(fig); continue
         ax.set_xscale("log", base=2); ax.set_xlabel("Sequence length"); ax.set_ylabel(ylabel)
+        if field == "median_ms": ax.set_yscale("log")
         ax.grid(alpha=.2); ax.legend(); ax.set_title("Measured attention benchmark")
         fig.savefig(Path(a.out) / (field + ".svg")); plt.close(fig)
 
