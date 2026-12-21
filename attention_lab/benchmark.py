@@ -24,6 +24,9 @@ def sample(n, method, args, device):
         j = torch.arange(n, device=device)[None, :]
         mask = (j <= i) & (j > i - args.window)
     def invoke():
+        if method == "triton":
+            from .fused import fused_attention
+            return fused_attention(q, k, v, window=args.window)
         if method == "tiled":
             return tiled_attention(q, k, v, block_q=args.tile, block_k=args.tile, causal=True, window=args.window)
         return F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None, dropout_p=0.0, **({"enable_gqa": True} if args.kv_heads != args.heads else {}))
@@ -52,16 +55,20 @@ def main():
     p.add_argument("--tile", type=int, default=128); p.add_argument("--window", type=int)
     p.add_argument("--warmup", type=int, default=2); p.add_argument("--repeats", type=int, default=5)
     p.add_argument("--seed", type=int, default=17); p.add_argument("--out", default="benchmark.csv")
+    p.add_argument("--triton", action="store_true", help="include optional CUDA FP16 forward kernel")
     a = p.parse_args(); a.kv_heads = a.heads if a.kv_heads is None else a.kv_heads
     if min(a.lengths + [a.heads, a.kv_heads, a.dim, a.tile, a.repeats]) < 1 or a.warmup < 0 or (a.window is not None and a.window < 1) or a.heads % a.kv_heads != 0: p.error("sizes must be positive and heads divisible by kv-heads")
     device = torch.device(a.device)
     if device.type == "cuda" and not torch.cuda.is_available(): p.error("CUDA unavailable")
+    if a.triton and (a.dtype != "float16" or device.type != "cuda" or a.dim not in (32, 64, 128) or a.warmup < 1):
+        p.error("Triton requires CUDA FP16, dimension 32/64/128 and at least one warmup")
+    methods = ("sdpa", "tiled", "triton") if a.triton else ("sdpa", "tiled")
     fields = ["method", "length", "heads", "kv_heads", "dim", "dtype", "device", "device_name", "window", "tile", "warmup", "repeats", "seed", "median_ms", "baseline_bytes", "peak_allocated_bytes", "torch_version", "platform", "tf32_matmul", "status"]
     with open(a.out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fields); writer.writeheader()
         for n in a.lengths:
-            for method in ("sdpa", "tiled"):
-                row = dict(method=method, length=n, heads=a.heads, kv_heads=a.kv_heads, dim=a.dim, dtype=a.dtype, device=a.device, device_name=torch.cuda.get_device_name(device) if device.type == "cuda" else platform.processor(), window=a.window or "", tile=a.tile, warmup=a.warmup, repeats=a.repeats, seed=a.seed, torch_version=torch.__version__, platform=platform.platform(), tf32_matmul=torch.backends.cuda.matmul.allow_tf32, status="ok")
+            for method in methods:
+                row = dict(method=method, length=n, heads=a.heads, kv_heads=a.kv_heads, dim=a.dim, dtype=a.dtype, device=a.device, device_name=torch.cuda.get_device_name(device) if device.type == "cuda" else platform.processor(), window=a.window or "", tile=64 if method == "triton" else a.tile, warmup=a.warmup, repeats=a.repeats, seed=a.seed, torch_version=torch.__version__, platform=platform.platform(), tf32_matmul=torch.backends.cuda.matmul.allow_tf32, status="ok")
                 try:
                     ms, base, peak = sample(n, method, a, device)
                     row.update(median_ms=ms, baseline_bytes=base, peak_allocated_bytes=peak)

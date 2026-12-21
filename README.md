@@ -4,6 +4,24 @@
 
 Study tiled online softmax, causal sliding windows, grouped-query attention and rotary embeddings with an inspectable PyTorch implementation.
 
+## Optional fused GPU path
+
+[Kernel](attention_lab/fused.py) · [Three-way measurements](docs/fused/) · [Independent sampled output checks](docs/fused/checks.csv)
+
+The default entry points keep working without Triton. The optional kernel accepts contiguous CUDA FP16 tensors with head dimension 32, 64 or 128. It supports causal full, grouped and sliding-window forward passes with 64 by 64 tiles, FP32 running state and FP16 dot-product inputs. It rejects tensors requiring gradients. Training still uses the PyTorch implementation.
+
+On this Windows machine the isolated package was triton-windows 3.6.0.post26. The compiler was the wheel's runtime/tcc/tcc.exe selected with CC. The package warned that it could not locate a system CUDA toolkit. Bundled tools successfully compiled and executed the kernel. Run the unit tests and the sampled FP32 checks before timing.
+
+~~~sh
+python -m unittest discover -s tests -v
+python -m attention_lab.check_rows --triton > fused-checks.csv
+python -m attention_lab.benchmark --triton --tile 256 --warmup 1 --repeats 3 --out fused-causal.csv
+python -m attention_lab.benchmark --triton --tile 256 --warmup 1 --repeats 3 --kv-heads 2 --out fused-grouped.csv
+python -m attention_lab.benchmark --triton --tile 256 --warmup 1 --repeats 3 --kv-heads 2 --window 512 --out fused-window.csv
+~~~
+
+The three-way sweep logged 54 successful rows. Its maximum sampled absolute error was below 0.000234. Compilation is excluded by warm-up. CPU background work, GPU clocks and memory pressure were uncontrolled. Explicit masking and backend dispatch affect the grouped baseline. Treat these timings as observations from one laptop session.
+
 ## Measured FP16 sweep
 
 Run each command on CUDA. The three CSV files under [docs/roadmap](docs/roadmap/) record six lengths from 512 to 16,384 with matched inputs for each method. Every timing uses one warm-up and three repeats on an RTX 5060 Laptop GPU.
@@ -15,7 +33,7 @@ python -m attention_lab.benchmark --tile 256 --warmup 1 --repeats 3 --kv-heads 2
 python -m attention_lab.check_rows > checks.csv
 ~~~
 
-The independent FP32 row check covered the first, boundary, midpoint and last positions in every condition. Maximum absolute difference was 0.000234 or less. This is sampled verification. Unit tests also compare complete small tensors and gradients. All 36 timing rows succeeded. Grouped SDPA peaked above 10 GB allocated, beyond dedicated VRAM. Backend selection, possible paging and the explicit window mask limit generalization. The tiled path uses PyTorch operators. No fused Triton result is claimed.
+The independent FP32 row check covered the first, boundary, midpoint and last positions in every condition. Maximum absolute difference was 0.000234 or less. This is sampled verification. Unit tests also compare complete small tensors and gradients. All 36 timing rows succeeded. Grouped SDPA peaked above 10 GB allocated, beyond dedicated VRAM. Backend selection, possible paging and the explicit window mask limit generalization. The tiled path uses PyTorch operators. The separate fused sweep below uses the same length grid.
 
 ![Online softmax across tiles](docs/online-softmax.svg)
 
@@ -44,7 +62,7 @@ For grouped-query attention, add `--heads 4 --kv-heads 2` to a benchmark command
 
 ## Interpretation & limitations
 
-This implementation uses ordinary PyTorch operations and Python loops, not a fused Triton kernel or FlashAttention. It can be much slower than optimized SDPA, and autograd may retain intermediates, so inference memory observations do not establish training memory complexity. It supports no padding, dropout, cross-attention or KV cache. FP32 accumulation and reduction order can differ from SDPA. Long sweeps can be slow or exhaust memory. RoPE is an independent primitive and is not applied by the benchmark.
+The reference path uses ordinary PyTorch operations and Python loops, not a fused Triton kernel or FlashAttention. It can be much slower than optimized SDPA, and autograd may retain intermediates, so inference memory observations do not establish training memory complexity. It supports no padding, dropout, cross-attention or KV cache. FP32 accumulation and reduction order can differ from SDPA. Long sweeps can be slow or exhaust memory. RoPE is an independent primitive and is not applied by the benchmark.
 
 Long-context alternatives change different parts of the problem: Longformer uses local and global sparse attention; BigBird combines local, random and global connections; Linformer projects the sequence dimension to a lower rank. Their accuracy and connectivity trade-offs are model- and task-dependent, unlike the exact tiled computation here. This project does not implement those baselines.
 
@@ -71,7 +89,7 @@ These absolute process allocator peaks include live input/output tensors and the
 
 Reproduce with `python -m attention_lab.benchmark --lengths 512 1024 2048 4096 8192 16384 --device cuda --dtype float16 --heads 4 --dim 64 --tile 256 --warmup 1 --repeats 3 --out measurements.csv`, then `python -m attention_lab.plot measurements.csv --out figures`. Repeat on an isolated machine and record clocks, backend and variability before drawing conclusions.
 
-The static `index.html` is deployable from the repository root. This is still a research prototype, not a fused Triton implementation.
+The static `index.html` is deployable from the repository root. The page separates the reference and optional fused measurements.
 
 ## Sliding-window GPU run (2026-12-21)
 

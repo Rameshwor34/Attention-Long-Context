@@ -15,7 +15,13 @@ def main():
         for r in rows: r["kv_heads"] = r["heads"]
     if any(not r.get("kv_heads") for r in rows): raise ValueError("missing kv_heads")
     keys = ("heads", "kv_heads", "dim", "dtype", "device", "device_name", "window", "tile", "torch_version")
-    if len({tuple(r[k] for k in keys) for r in rows}) != 1: raise ValueError("mixed conditions; plot separate runs")
+    def condition(r):
+        # The fused kernel always uses 64x64, independent of the reference tile.
+        return tuple(r[k] for k in keys if k != "tile")
+    if len({condition(r) for r in rows}) != 1 or len({r["tile"] for r in rows if r["method"] != "triton"}) > 1:
+        raise ValueError("mixed conditions; plot separate runs")
+    if any(r["method"] == "triton" and r["tile"] != "64" for r in rows):
+        raise ValueError("unexpected Triton tile")
     pairs = [(r["method"], r["length"]) for r in rows]
     if len(set(pairs)) != len(pairs): raise ValueError("duplicate method/length rows")
     Path(a.out).mkdir(parents=True, exist_ok=True)

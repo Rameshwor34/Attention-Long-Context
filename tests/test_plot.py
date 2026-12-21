@@ -32,3 +32,10 @@ class PlotTests(unittest.TestCase):
         code, err, _ = self.run_plot([dict(base, kv_heads="")])
         self.assertNotEqual(code, 0)
         self.assertIn("missing kv_heads", err)
+
+        code, err, exists = self.run_plot([base, dict(base, method="triton", tile="64")])
+        self.assertEqual(code, 0, err)
+        self.assertTrue(exists)
+        code, err, _ = self.run_plot([base, dict(base, method="triton", tile="128")])
+        self.assertNotEqual(code, 0)
+        self.assertIn("unexpected Triton tile", err)
